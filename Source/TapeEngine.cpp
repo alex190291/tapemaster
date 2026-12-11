@@ -35,16 +35,16 @@ void advance(double& phase, double increment) noexcept
 
 void applyTempoSync(Settings& values, double bpm) noexcept
 {
-    if (values[tempoSync] < 0.5f)
-        return;
-
     constexpr std::array feel { 1.0, 1.5, 2.0 / 3.0 };
-    const auto index = static_cast<std::size_t>(values[subdivision]);
-    const auto secondsPerStep = (15.0 / std::max(bpm, minimumSyncTempo)) * feel[index];
+    const auto sixteenth = 15.0 / std::max(bpm, minimumSyncTempo);
     for (const auto& timing : timingParameters)
     {
+        if (!timingIsSynced(values[tempoSync], values[timing.syncMode]))
+            continue;
+
+        const auto feelIndex = timingFeelIndex(values[subdivision], values[timing.feel]);
         const auto unitsPerSecond = timing.free == loopLength ? 1.0 : 1000.0;
-        values[timing.free] = static_cast<float>(values[timing.synced] * secondsPerStep * unitsPerSecond);
+        values[timing.free] = static_cast<float>(values[timing.synced] * sixteenth * feel[feelIndex] * unitsPerSecond);
     }
 }
 
@@ -132,7 +132,7 @@ void TapeEngine::setControls(const Settings& values, bool snap) noexcept
         controls[index] *= 0.01f;
 
     echoRequested = values[delayTime] * 0.001 * sampleRate;
-    echoRequestedSpread = values[tempoSync] < 0.5f;
+    echoRequestedSpread = !timingIsSynced(values[tempoSync], values[delaySync]);
     motorRunning = values[playing] >= 0.5f;
     motorStep = 1.0 / (values[motorRunning ? startTime : brake] * 0.001 * sampleRate);
     loopRequested = values[loop] >= 0.5f;

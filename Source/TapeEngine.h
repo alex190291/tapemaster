@@ -12,8 +12,14 @@ enum Parameter
     drive, wear, output, wow, flutter, brake, hiss, crackle, mix,
     loopLength, loop, playing, delayTime, feedback, echo,
     startTime, tempoSync, subdivision, stopSteps, startSteps, loopSteps, delaySteps,
+    stopSync, startSync, loopSync, delaySync, stopFeel, startFeel, loopFeel, delayFeel,
     parameterCount
 };
+
+enum SyncMode { followLegacySync, freeTiming, syncedTiming };
+inline constexpr std::array syncModes { "Follow Legacy Sync", "Free", "Sync" };
+inline constexpr std::array timingFeels { "Straight", "Dotted", "Triplet" };
+inline constexpr std::array localTimingFeels { "Follow Legacy Feel", "Straight", "Dotted", "Triplet" };
 
 struct ParameterSpec
 {
@@ -44,19 +50,39 @@ inline constexpr std::array<ParameterSpec, parameterCount> parameters {{
     { "feedback", "Feedback", "%", "Set how long echoes repeat.", 0, 86, 35, 1 },
     { "echo", "Echo", "%", "Set the level of the tape echoes.", 0, 100, 0, 1 },
     { "startTime", "Start Time", "ms", "Set how long Play takes to reach full speed.", 70, 2600, 650, 1, 650, false, 2 },
-    { "tempoSync", "Tempo Sync", "", "Switch all time controls between free time and host tempo.", 0, 1, 0, 1, 0, true, 2 },
-    { "subdivision", "Timing Feel", "", "Choose straight, dotted, or triplet subdivisions.", 0, 2, 0, 1, 0, false, 2 },
+    { "tempoSync", "Legacy Tempo Sync", "", "Sync for controls set to follow legacy automation.", 0, 1, 0, 1, 0, true, 2 },
+    { "subdivision", "Legacy Timing Feel", "", "Timing feel for controls set to follow legacy automation.", 0, 2, 0, 1, 0, false, 2 },
     { "stopSteps", "Stop Time (Sync)", "/16", "", 1, 16, 5, 1, 0, false, 2 },
     { "startSteps", "Start Time (Sync)", "/16", "", 1, 16, 5, 1, 0, false, 2 },
     { "loopSteps", "Loop Length (Sync)", "/16", "", 1, 32, 12, 1, 0, false, 2 },
-    { "delaySteps", "Delay Time (Sync)", "/16", "", 1, 16, 3, 1, 0, false, 2 }
+    { "delaySteps", "Delay Time (Sync)", "/16", "", 1, 16, 3, 1, 0, false, 2 },
+    { "stopSync", "Stop Time Sync", "", "", 0, 2, 0, 1, 0, false, 3 },
+    { "startSync", "Start Time Sync", "", "", 0, 2, 0, 1, 0, false, 3 },
+    { "loopSync", "Loop Length Sync", "", "", 0, 2, 0, 1, 0, false, 3 },
+    { "delaySync", "Delay Time Sync", "", "", 0, 2, 0, 1, 0, false, 3 },
+    { "stopFeel", "Stop Time Feel", "", "", 0, 3, 0, 1, 0, false, 3 },
+    { "startFeel", "Start Time Feel", "", "", 0, 3, 0, 1, 0, false, 3 },
+    { "loopFeel", "Loop Length Feel", "", "", 0, 3, 0, 1, 0, false, 3 },
+    { "delayFeel", "Delay Time Feel", "", "", 0, 3, 0, 1, 0, false, 3 }
 }};
 
-struct TimingParameter { Parameter free, synced; };
+struct TimingParameter { Parameter free, synced, syncMode, feel; };
 inline constexpr std::array<TimingParameter, 4> timingParameters {{
-    { brake, stopSteps }, { startTime, startSteps }, { loopLength, loopSteps }, { delayTime, delaySteps }
+    { brake, stopSteps, stopSync, stopFeel }, { startTime, startSteps, startSync, startFeel },
+    { loopLength, loopSteps, loopSync, loopFeel }, { delayTime, delaySteps, delaySync, delayFeel }
 }};
-inline constexpr std::array timingFeels { "Straight", "Dotted", "Triplet" };
+
+constexpr bool timingIsSynced(float legacy, float local) noexcept
+{
+    const auto mode = static_cast<int>(local);
+    return mode == followLegacySync ? legacy >= 0.5f : mode == syncedTiming;
+}
+
+constexpr std::size_t timingFeelIndex(float legacy, float local) noexcept
+{
+    const auto mode = static_cast<std::size_t>(local);
+    return mode == 0 ? static_cast<std::size_t>(legacy) : mode - 1;
+}
 
 using Settings = std::array<float, parameterCount>;
 using Frame = std::array<float, 2>;

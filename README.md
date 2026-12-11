@@ -13,7 +13,9 @@ TapeMaster is a mono and stereo tape effect for VST3 hosts. The editor combines 
 | Tape Loop | Set **Length**, then press **Hold** to repeat the latest available audio. Press **Hold** again to return to the input. The readout shows the captured duration and position. Length and tempo changes apply to the next capture. The free range is 0.12 to 8 s. |
 | Tape Delay | Raise **Echo** to hear repeats. **Time** sets the gap between echoes, with a free range of 35 ms to 2 s. **Feedback** controls how long the echoes repeat. |
 
-Turn on **Sync** to display Stop Time, Start Time, loop Length, and delay Time as counts of sixteenth notes. Click the adjacent button to cycle through **Straight**, **Dotted**, and **Triplet**. Each knob remembers its free and synced settings separately. Sync uses the host tempo down to 20 BPM and starts at 120 BPM before the host supplies a tempo. Existing projects copy their saved Ramp value into both free transport times.
+**Stop Time**, **Start Time**, loop **Length**, and delay **Time** each have their own **Sync** button. Turn it on to set that knob in sixteenth notes, then use its adjacent button to choose **Straight**, **Dotted**, or **Triplet**. You can mix settings such as a dotted delay and a triplet loop while keeping the transport times in milliseconds. Each knob remembers its free and synced values. Sync uses the host tempo down to 20 BPM and starts at 120 BPM before the host supplies a tempo.
+
+Existing projects keep their timing. In v1.1 projects, each knob follows the saved shared Sync and timing feel, including their automation, until you change that knob's corresponding control. Projects from v1.0 copy their saved Ramp value to both free transport times.
 
 Double-click a knob to restore its default. The knobs and transport are available for DAW automation. Projects save parameter settings. Audio captured in the looper or delay lives in memory for the current session.
 

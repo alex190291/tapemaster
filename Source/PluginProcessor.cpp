@@ -3,6 +3,15 @@
 
 namespace
 {
+template <std::size_t count>
+auto makeChoice(const juce::ParameterID& id, const char* name, const std::array<const char*, count>& labels)
+{
+    juce::StringArray choices;
+    for (const auto* label : labels)
+        choices.add(label);
+    return std::make_unique<juce::AudioParameterChoice>(id, name, choices, 0);
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -12,10 +21,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
         const juce::ParameterID id { spec.id, spec.version };
         if (i == tape::subdivision)
         {
-            juce::StringArray choices;
-            for (const auto* feel : tape::timingFeels)
-                choices.add(feel);
-            layout.add(std::make_unique<juce::AudioParameterChoice>(id, spec.name, choices, 0));
+            layout.add(makeChoice(id, spec.name, tape::timingFeels));
+            continue;
+        }
+
+        if (i >= tape::stopSync && i <= tape::delaySync)
+        {
+            layout.add(makeChoice(id, spec.name, tape::syncModes));
+            continue;
+        }
+
+        if (i >= tape::stopFeel && i <= tape::delayFeel)
+        {
+            layout.add(makeChoice(id, spec.name, tape::localTimingFeels));
             continue;
         }
 
