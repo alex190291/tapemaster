@@ -6,9 +6,19 @@ namespace
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    for (const auto& spec : tape::parameters)
+    for (std::size_t i = 0; i < tape::parameters.size(); ++i)
     {
-        const juce::ParameterID id { spec.id, 1 };
+        const auto& spec = tape::parameters[i];
+        const juce::ParameterID id { spec.id, spec.version };
+        if (i == tape::subdivision)
+        {
+            juce::StringArray choices;
+            for (const auto* feel : tape::timingFeels)
+                choices.add(feel);
+            layout.add(std::make_unique<juce::AudioParameterChoice>(id, spec.name, choices, 0));
+            continue;
+        }
+
         if (spec.toggle)
         {
             layout.add(std::make_unique<juce::AudioParameterBool>(id, spec.name, spec.initial > 0.5f));
@@ -40,11 +50,13 @@ tape::Settings TapeMasterProcessor::readSettings() const noexcept
     tape::Settings values;
     for (std::size_t i = 0; i < values.size(); ++i)
         values[i] = rawParameters[i]->load(std::memory_order_relaxed);
+    tape::applyTempoSync(values, hostTempo);
     return values;
 }
 
 void TapeMasterProcessor::prepareToPlay(double sampleRate, int)
 {
+    hostTempo = 120.0;
     engine.prepare(sampleRate, readSettings());
     peakDecay = static_cast<float>(std::exp(-1.0 / (0.32 * sampleRate)));
     prepared = true;
@@ -86,6 +98,11 @@ void TapeMasterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     if (!prepared || buffer.getNumChannels() == 0)
         return;
 
+    if (const auto* playhead = getPlayHead())
+        if (const auto position = playhead->getPosition())
+            if (const auto bpm = position->getBpm(); bpm && std::isfinite(*bpm) && *bpm > 0.0)
+                hostTempo = *bpm;
+
     engine.setControls(readSettings());
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
@@ -116,9 +133,24 @@ void TapeMasterProcessor::getStateInformation(juce::MemoryBlock& destination)
 
 void TapeMasterProcessor::setStateInformation(const void* data, int bytes)
 {
-    if (auto xml = getXmlFromBinary(data, bytes))
-        if (xml->hasTagName(state.state.getType().toString()))
-            state.replaceState(juce::ValueTree::fromXml(*xml));
+    const auto xml = getXmlFromBinary(data, bytes);
+    if (xml == nullptr || !xml->hasTagName(state.state.getType().toString()))
+        return;
+
+    auto restored = juce::ValueTree::fromXml(*xml);
+    const auto* startId = tape::parameters[tape::startTime].id;
+    if (!restored.getChildWithProperty("id", startId).isValid())
+    {
+        const auto oldRamp = restored.getChildWithProperty("id", tape::parameters[tape::brake].id);
+        if (oldRamp.hasProperty("value"))
+        {
+            auto start = oldRamp.createCopy();
+            start.setProperty("id", startId, nullptr);
+            restored.appendChild(start, nullptr);
+        }
+    }
+
+    state.replaceState(restored);
 }
 
 juce::AudioProcessorEditor* TapeMasterProcessor::createEditor()

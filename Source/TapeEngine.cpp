@@ -8,6 +8,12 @@ namespace tape
 namespace
 {
 constexpr double tau = 6.283185307179586;
+constexpr double minimumSyncTempo = 20.0;
+constexpr double longestSixteenth = (60.0 / minimumSyncTempo) * 0.25 * 1.5;
+constexpr double longestLoop = longestSixteenth * parameters[loopSteps].maximum;
+constexpr double longestEcho = longestSixteenth * parameters[delaySteps].maximum;
+constexpr double longestMotorRamp = longestSixteenth * parameters[stopSteps].maximum;
+constexpr double echoSpread = 1.028;
 
 float lerp(float a, float b, float t) noexcept
 {
@@ -25,6 +31,21 @@ void advance(double& phase, double increment) noexcept
     if (phase >= tau)
         phase -= tau;
 }
+}
+
+void applyTempoSync(Settings& values, double bpm) noexcept
+{
+    if (values[tempoSync] < 0.5f)
+        return;
+
+    constexpr std::array feel { 1.0, 1.5, 2.0 / 3.0 };
+    const auto index = static_cast<std::size_t>(values[subdivision]);
+    const auto secondsPerStep = (15.0 / std::max(bpm, minimumSyncTempo)) * feel[index];
+    for (const auto& timing : timingParameters)
+    {
+        const auto unitsPerSecond = timing.free == loopLength ? 1.0 : 1000.0;
+        values[timing.free] = static_cast<float>(values[timing.synced] * secondsPerStep * unitsPerSecond);
+    }
 }
 
 void TapeEngine::Ring::resize(double seconds, double rate)
@@ -73,9 +94,9 @@ void TapeEngine::prepare(double newSampleRate, const Settings& initial)
     minimumCapture = static_cast<std::size_t>(0.075 * sampleRate);
 
     modulationTape.resize(0.016, sampleRate);
-    loopTape.resize(8.025, sampleRate);
-    motorTape.resize(3.0, sampleRate);
-    echoTape.resize(2.1, sampleRate);
+    loopTape.resize(longestLoop + 0.025, sampleRate);
+    motorTape.resize(longestMotorRamp + 0.1, sampleRate);
+    echoTape.resize(longestEcho * echoSpread + 0.05, sampleRate);
     setControls(initial, true);
     reset();
 }
@@ -92,10 +113,11 @@ void TapeEngine::reset()
     recorded = loopPosition = loopSamples = spliceSamples = 0;
     loopActive = false;
     randomState = 0x92be42f1;
-    speed = motorRunning ? 1.0f : 0.0f;
+    speed = motorRunning ? 1.0 : 0.0;
     current = controls;
     wearAge = targetWearAge;
     echoFrom = echoTo = echoRequested;
+    echoFromSpread = echoToSpread = echoRequestedSpread;
     echoTransition = 1.0f;
 }
 
@@ -110,8 +132,9 @@ void TapeEngine::setControls(const Settings& values, bool snap) noexcept
         controls[index] *= 0.01f;
 
     echoRequested = values[delayTime] * 0.001 * sampleRate;
-    motorStep = static_cast<float>(1.0 / (values[brake] * 0.001 * sampleRate));
+    echoRequestedSpread = values[tempoSync] < 0.5f;
     motorRunning = values[playing] >= 0.5f;
+    motorStep = 1.0 / (values[motorRunning ? startTime : brake] * 0.001 * sampleRate);
     loopRequested = values[loop] >= 0.5f;
 
     if (snap)
@@ -205,7 +228,8 @@ Frame TapeEngine::repeat(Frame live) noexcept
 {
     if (loopRequested && !loopActive && recorded >= minimumCapture)
     {
-        const auto desired = static_cast<std::size_t>(controls[loopLength] * sampleRate);
+        const auto desired = std::max<std::size_t>(1, static_cast<std::size_t>(
+            std::llround(controls[loopLength] * sampleRate)));
         spliceSamples = std::min(spliceLimit, recorded / 8);
         loopSamples = std::min(desired, recorded - spliceSamples);
         loopPosition = 0;
@@ -244,22 +268,22 @@ Frame TapeEngine::transport(Frame frame) noexcept
 {
     motorTape.push(frame);
     const auto priorSpeed = speed;
-    speed = std::clamp(speed + (motorRunning ? motorStep : -motorStep), 0.0f, 1.0f);
+    speed = std::clamp(speed + (motorRunning ? motorStep : -motorStep), 0.0, 1.0);
 
-    if (speed <= 0.0f)
+    if (speed <= 0.0)
     {
         motorLag = 0.0;
         motorBlend = 1.0f;
         return {};
     }
 
-    if (speed < 1.0f)
+    if (speed < 1.0)
     {
-        if (priorSpeed <= 0.0f)
+        if (priorSpeed <= 0.0)
             motorLag = 0.055 * sampleRate;
 
         // Tape head travel advances by speed samples for each sample of incoming audio.
-        motorLag += 1.0 - static_cast<double>(speed);
+        motorLag += 1.0 - speed;
         motorBlend = std::min(1.0f, motorBlend + smoothing);
     }
     else
@@ -274,19 +298,22 @@ Frame TapeEngine::transport(Frame frame) noexcept
     }
 
     // Repeated transport reversals can fill the runway while hovering at low speed.
-    motorLag = std::min(motorLag, 2.98 * sampleRate);
+    motorLag = std::min(motorLag, (longestMotorRamp + 0.08) * sampleRate);
     const auto slowed = motorTape.read(1.0 + motorLag);
-    const auto motorGain = std::min(1.0f, speed * 2.0f);
+    const auto motorGain = static_cast<float>(std::min(1.0, speed * 2.0));
     const Frame tapeSignal { slowed[0] * motorGain, slowed[1] * motorGain };
     return blend(frame, tapeSignal, motorBlend);
 }
 
 Frame TapeEngine::delay(Frame input) noexcept
 {
-    if (echoTransition >= 1.0f && std::abs(echoRequested - echoTo) > 0.5)
+    if (echoTransition >= 1.0f && (std::abs(echoRequested - echoTo) > 0.5
+                               || echoRequestedSpread != echoToSpread))
     {
         echoFrom = echoTo;
         echoTo = echoRequested;
+        echoFromSpread = echoToSpread;
+        echoToSpread = echoRequestedSpread;
         echoTransition = 0.0f;
     }
 
@@ -295,10 +322,10 @@ Frame TapeEngine::delay(Frame input) noexcept
     Frame outputFrame = input;
     for (std::size_t ch = 0; ch < input.size(); ++ch)
     {
-        const auto spread = ch == 0 ? 1.0 : 1.028;
-        auto sample = echoTape.read(echoTo * spread)[ch];
+        auto sample = echoTape.read(ch == 1 && echoToSpread ? echoTo * echoSpread : echoTo)[ch];
         if (echoTransition < 1.0f)
-            sample = lerp(echoTape.read(echoFrom * spread)[ch], sample, echoTransition);
+            sample = lerp(echoTape.read(ch == 1 && echoFromSpread ? echoFrom * echoSpread : echoFrom)[ch],
+                          sample, echoTransition);
 
         auto& state = channels[ch].echoLow;
         state += echoCoefficient * (sample - state);

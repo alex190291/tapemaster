@@ -45,6 +45,7 @@ private:
     tape::TapeEngine engine;
     std::array<float, 2> peakEnvelope {};
     float peakDecay = 0.0f;
+    double hostTempo = 120.0;
     bool prepared = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TapeMasterProcessor)

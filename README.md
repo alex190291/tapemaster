@@ -7,11 +7,13 @@ TapeMaster is a mono and stereo tape effect for VST3 hosts. The editor combines 
 | Section | Controls |
 | --- | --- |
 | Tape Color | **Drive** adds soft saturation and a low-frequency head bump. **Wear** dulls the top end and adds short dropouts. **Output** trims the final signal. |
-| Pitch Motion | **Wow** adds slow pitch drift. **Flutter** adds faster pitch variation. **Ramp** sets the time for the reel motor to start or stop. |
+| Pitch Motion | **Wow** adds slow pitch drift. **Flutter** adds faster pitch variation. |
 | Tape Surface | **Hiss** adds continuous tape noise. **Crackle** adds occasional pops. **Mix** blends the complete effect with the dry signal. |
-| Transport | **Stop** pitches the tape down to silence. **Play** brings it back up to full speed. Existing delay repeats can ring out after stopping. |
-| Tape Loop | Set **Length** from 0.12 to 8 seconds, then press **Hold** to repeat the latest available audio. Press **Hold** again to return to the input. The readout shows the actual captured duration and position. Length changes apply to the next capture. |
-| Tape Delay | Raise **Echo** to hear repeats. **Time** sets the delay from 35 ms to 2 s. **Feedback** controls the number of repeats. |
+| Transport | **Stop** bends the pitch down to silence over **Stop Time**. **Play** winds up to full speed over **Start Time**. Each has a free range of 70 ms to 2.6 s. Existing delays can ring out after stopping. |
+| Tape Loop | Set **Length**, then press **Hold** to repeat the latest available audio. Press **Hold** again to return to the input. The readout shows the captured duration and position. Length and tempo changes apply to the next capture. The free range is 0.12 to 8 s. |
+| Tape Delay | Raise **Echo** to hear repeats. **Time** sets the gap between echoes, with a free range of 35 ms to 2 s. **Feedback** controls how long the echoes repeat. |
+
+Turn on **Sync** to display Stop Time, Start Time, loop Length, and delay Time as counts of sixteenth notes. Click the adjacent button to cycle through **Straight**, **Dotted**, and **Triplet**. Each knob remembers its free and synced settings separately. Sync uses the host tempo down to 20 BPM and starts at 120 BPM before the host supplies a tempo. Existing projects copy their saved Ramp value into both free transport times.
 
 Double-click a knob to restore its default. The knobs and transport are available for DAW automation. Projects save parameter settings. Audio captured in the looper or delay lives in memory for the current session.
 

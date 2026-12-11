@@ -10,7 +10,9 @@ namespace tape
 enum Parameter
 {
     drive, wear, output, wow, flutter, brake, hiss, crackle, mix,
-    loopLength, loop, playing, delayTime, feedback, echo, parameterCount
+    loopLength, loop, playing, delayTime, feedback, echo,
+    startTime, tempoSync, subdivision, stopSteps, startSteps, loopSteps, delaySteps,
+    parameterCount
 };
 
 struct ParameterSpec
@@ -22,6 +24,7 @@ struct ParameterSpec
     float minimum, maximum, initial, interval;
     float centre = 0.0f;
     bool toggle = false;
+    int version = 1;
 };
 
 inline constexpr std::array<ParameterSpec, parameterCount> parameters {{
@@ -30,7 +33,7 @@ inline constexpr std::array<ParameterSpec, parameterCount> parameters {{
     { "output", "Output", "dB", "Trim the final output level.", -18, 12, 0, 0.1f },
     { "wow", "Wow", "%", "Slow, uneven pitch drift.", 0, 100, 8, 1 },
     { "flutter", "Flutter", "%", "Fast, fine pitch movement.", 0, 100, 5, 1 },
-    { "brake", "Ramp", "ms", "Set how long Play and Stop take to change tape speed.", 70, 2600, 650, 1, 650 },
+    { "brake", "Stop Time", "ms", "Set how long Stop takes to bring the tape to a halt.", 70, 2600, 650, 1, 650 },
     { "hiss", "Hiss", "%", "Add continuous tape noise.", 0, 100, 0, 1 },
     { "crackle", "Crackle", "%", "Add intermittent pops and crackle.", 0, 100, 0, 1 },
     { "mix", "Mix", "%", "Blend the complete tape effect with the dry input.", 0, 100, 100, 1 },
@@ -39,11 +42,26 @@ inline constexpr std::array<ParameterSpec, parameterCount> parameters {{
     { "playing", "Tape Play", "", "Start or stop the tape motor.", 0, 1, 1, 1, 0, true },
     { "delayTime", "Time", "ms", "Set the time between tape echoes.", 35, 2000, 380, 1, 380 },
     { "feedback", "Feedback", "%", "Set how long echoes repeat.", 0, 86, 35, 1 },
-    { "echo", "Echo", "%", "Set the level of the tape echoes.", 0, 100, 0, 1 }
+    { "echo", "Echo", "%", "Set the level of the tape echoes.", 0, 100, 0, 1 },
+    { "startTime", "Start Time", "ms", "Set how long Play takes to reach full speed.", 70, 2600, 650, 1, 650, false, 2 },
+    { "tempoSync", "Tempo Sync", "", "Switch all time controls between free time and host tempo.", 0, 1, 0, 1, 0, true, 2 },
+    { "subdivision", "Timing Feel", "", "Choose straight, dotted, or triplet subdivisions.", 0, 2, 0, 1, 0, false, 2 },
+    { "stopSteps", "Stop Time (Sync)", "/16", "", 1, 16, 5, 1, 0, false, 2 },
+    { "startSteps", "Start Time (Sync)", "/16", "", 1, 16, 5, 1, 0, false, 2 },
+    { "loopSteps", "Loop Length (Sync)", "/16", "", 1, 32, 12, 1, 0, false, 2 },
+    { "delaySteps", "Delay Time (Sync)", "/16", "", 1, 16, 3, 1, 0, false, 2 }
 }};
+
+struct TimingParameter { Parameter free, synced; };
+inline constexpr std::array<TimingParameter, 4> timingParameters {{
+    { brake, stopSteps }, { startTime, startSteps }, { loopLength, loopSteps }, { delayTime, delaySteps }
+}};
+inline constexpr std::array timingFeels { "Straight", "Dotted", "Triplet" };
 
 using Settings = std::array<float, parameterCount>;
 using Frame = std::array<float, 2>;
+
+void applyTempoSync(Settings&, double bpm) noexcept;
 
 class TapeEngine
 {
@@ -53,7 +71,7 @@ public:
     void setControls(const Settings&, bool snap = false) noexcept;
     Frame tick(Frame dry) noexcept;
 
-    float getSpeed() const noexcept { return speed; }
+    float getSpeed() const noexcept { return static_cast<float>(speed); }
     float getLoopProgress() const noexcept;
     float getLoopSeconds() const noexcept;
     bool isLooping() const noexcept { return loopActive; }
@@ -88,10 +106,12 @@ private:
     float smoothing = 0.0f, dropoutRelease = 0.0f, dropoutSmoothing = 0.0f;
     float lowCoefficient = 0.0f, subCoefficient = 0.0f, noiseCoefficient = 0.0f;
     float crackleRelease = 0.0f, echoCoefficient = 0.0f;
-    float speed = 1.0f, motorStep = 0.0f, motorBlend = 0.0f, motorCrossfadeStep = 0.0f;
+    double speed = 1.0, motorStep = 0.0;
+    float motorBlend = 0.0f, motorCrossfadeStep = 0.0f;
     float dropout = 0.0f, dropoutEnvelope = 0.0f, wearAge = 0.0f, targetWearAge = 0.0f;
     double wowPhase = 0.0, flutterPhase = 0.0, driftPhase = 0.0, motorLag = 0.0;
     double echoFrom = 0.0, echoTo = 0.0, echoRequested = 0.0;
+    bool echoFromSpread = false, echoToSpread = false, echoRequestedSpread = false;
     float echoTransition = 1.0f, echoTransitionStep = 0.0f;
     std::size_t recorded = 0, loopPosition = 0, loopSamples = 0, spliceSamples = 0;
     std::size_t spliceLimit = 0, minimumCapture = 0;

@@ -68,7 +68,7 @@ juce::String valueText(double value, const tape::ParameterSpec& spec)
     auto display = juce::String(value, decimals);
     if (spec.minimum < 0.0f && value > 0.0)
         display = "+" + display;
-    return display + (unit == "%" ? unit : " " + unit);
+    return display + (unit == "%" || unit == "/16" ? unit : " " + unit);
 }
 
 class KnobLook final : public juce::LookAndFeel_V4
@@ -166,7 +166,7 @@ public:
 class TransportKey final : public juce::Button
 {
 public:
-    enum Symbol { stop, play, hold };
+    enum Symbol { stop, play, hold, none };
 
     TransportKey(const char* label, Symbol shape, juce::Colour illumination)
         : Button(label), symbol(shape), lamp(illumination)
@@ -202,7 +202,7 @@ public:
                              origin.x - 3.5f, origin.y + 5.5f);
             g.fillPath(icon);
         }
-        else
+        else if (symbol == hold)
         {
             juce::Path icon;
             icon.addCentredArc(origin.x, origin.y, 4.9f, 4.3f, 0.0f, 0.75f, 6.0f, true);
@@ -212,8 +212,11 @@ public:
                              origin.x - 2.0f, origin.y - 6.0f);
             g.fillPath(icon);
         }
-        textAt(g, getName().toUpperCase(), getLocalBounds().withTrimmedLeft(30).translated(0, down ? 1 : 0),
-               active ? lamp : cream, 12.0f, juce::Justification::centredLeft, true, false, 0.075f);
+        const auto label = getLocalBounds().translated(0, down ? 1 : 0);
+        textAt(g, getButtonText().toUpperCase(), symbol == none ? label : label.withTrimmedLeft(30),
+               isEnabled() ? (active ? lamp : cream) : secondary, 12.0f,
+               symbol == none ? juce::Justification::centred : juce::Justification::centredLeft,
+               true, false, 0.075f);
     }
 
 private:
@@ -276,34 +279,65 @@ public:
         addAndMakeVisible(reels);
         reels.setBounds(24, 101, 548, 366);
         for (auto index : { tape::drive, tape::wear, tape::output, tape::wow, tape::flutter,
-                            tape::brake, tape::hiss, tape::crackle, tape::mix, tape::loopLength,
-                            tape::delayTime, tape::feedback, tape::echo })
+                            tape::hiss, tape::crackle, tape::mix, tape::feedback, tape::echo })
         {
-            knobs[index] = std::make_unique<Knob>(index, knobLook);
-            addAndMakeVisible(*knobs[index]);
-            sliderAttachments[index] = std::make_unique<SliderAttachment>(
-                owner.state, tape::parameters[static_cast<std::size_t>(index)].id, *knobs[index]);
-            knobs[index]->textFromValueFunction = [index](double value)
-            {
-                return valueText(value, tape::parameters[static_cast<std::size_t>(index)]);
-            };
+            addKnob(index);
+            bindKnob(index, index);
         }
+        for (const auto& timing : tape::timingParameters)
+            addKnob(timing.free);
 
         placeRow({ tape::drive, tape::wear, tape::output }, 122);
-        placeRow({ tape::wow, tape::flutter, tape::brake }, 248);
+        knobs[tape::wow]->setBounds(657, 248, 150, 88);
+        knobs[tape::flutter]->setBounds(855, 248, 150, 88);
         placeRow({ tape::hiss, tape::crackle, tape::mix }, 374);
         placeRow({ tape::delayTime, tape::feedback, tape::echo }, 525);
+        knobs[tape::brake]->setBounds(41, 550, 99, 88);
+        knobs[tape::startTime]->setBounds(144, 550, 99, 88);
         knobs[tape::loopLength]->setBounds(456, 524, 98, 97);
 
-        for (auto* button : { &stop, &play, &hold })
+        for (auto* button : { &stop, &play, &hold, &sync, &feel })
             addAndMakeVisible(*button);
-        stop.setBounds(43, 528, 95, 44);
-        play.setBounds(146, 528, 95, 44);
+        stop.setBounds(43, 516, 95, 34);
+        play.setBounds(146, 516, 95, 34);
         hold.setBounds(287, 528, 125, 44);
-        stop.setTooltip("Slow the tape to a stop. Ramp sets the braking time.");
-        play.setTooltip("Start the tape. Ramp sets the acceleration time.");
+        sync.setBounds(494, 32, 84, 36);
+        feel.setBounds(586, 32, 112, 36);
+        stop.setTooltip("Slow the tape to a halt at the Stop Time setting.");
+        play.setTooltip("Bring the tape up to speed at the Start Time setting.");
         hold.setTooltip(tape::parameters[tape::loop].description);
         hold.setDescription(tape::parameters[tape::loop].description);
+
+        sync.setTooltip(tape::parameters[tape::tempoSync].description);
+        sync.setDescription(tape::parameters[tape::tempoSync].description);
+        feel.setTooltip("Click to cycle through Straight, Dotted, and Triplet.");
+        feel.setDescription(tape::parameters[tape::subdivision].description);
+        syncAttachment = std::make_unique<juce::ParameterAttachment>(
+            *owner.state.getParameter(tape::parameters[tape::tempoSync].id),
+            [this](float value)
+            {
+                const auto enabled = value >= 0.5f;
+                sync.setToggleState(enabled, juce::dontSendNotification);
+                feel.setEnabled(enabled);
+                for (const auto& timing : tape::timingParameters)
+                    bindKnob(timing.free, enabled ? timing.synced : timing.free);
+            });
+        feelAttachment = std::make_unique<juce::ParameterAttachment>(
+            *owner.state.getParameter(tape::parameters[tape::subdivision].id),
+            [this](float value)
+            {
+                feelIndex = juce::roundToInt(value);
+                const auto label = juce::String(tape::timingFeels[static_cast<std::size_t>(feelIndex)]);
+                feel.setButtonText(label);
+                feel.setTitle("Timing Feel: " + label);
+            });
+        syncAttachment->sendInitialUpdate();
+        feelAttachment->sendInitialUpdate();
+        sync.onClick = [this] { syncAttachment->setValueAsCompleteGesture(sync.getToggleState() ? 0.0f : 1.0f); };
+        feel.onClick = [this]
+        {
+            feelAttachment->setValueAsCompleteGesture(static_cast<float>((feelIndex + 1) % 3));
+        };
 
         motorAttachment = std::make_unique<juce::ParameterAttachment>(
             *owner.state.getParameter(tape::parameters[tape::playing].id),
@@ -359,6 +393,26 @@ public:
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+
+    void addKnob(tape::Parameter index)
+    {
+        knobs[index] = std::make_unique<Knob>(index, knobLook);
+        addAndMakeVisible(*knobs[index]);
+    }
+
+    void bindKnob(tape::Parameter knobIndex, tape::Parameter parameterIndex)
+    {
+        auto& attachment = sliderAttachments[knobIndex];
+        auto& knob = *knobs[knobIndex];
+        const auto& spec = tape::parameters[parameterIndex];
+        attachment.reset();
+        attachment = std::make_unique<SliderAttachment>(processor.state, spec.id, knob);
+        knob.textFromValueFunction = [parameterIndex](double value)
+        {
+            return valueText(value, tape::parameters[parameterIndex]);
+        };
+        knob.repaint();
+    }
 
     void placeRow(std::array<tape::Parameter, 3> row, int y)
     {
@@ -439,7 +493,7 @@ private:
         const auto progress = processor.loopProgress.load(std::memory_order_relaxed);
         const auto engaged = hold.getToggleState();
 
-        const juce::Rectangle<float> speedField { 43, 588, 198, 33 };
+        const juce::Rectangle<float> speedField { 132, 493, 109, 19 };
         const juce::Rectangle<float> loopField { 287, 588, 158, 33 };
         for (const auto& field : { speedField, loopField })
         {
@@ -449,11 +503,11 @@ private:
             g.drawRoundedRectangle(field.reduced(0.5f), 4.5f, 1.0f);
         }
         g.setColour(motorColour);
-        g.fillEllipse(52.5f, 601.5f, 6.0f, 6.0f);
-        textAt(g, status, { 66, 594, 92, 21 }, motorColour, 11.0f,
-               juce::Justification::centredLeft, true, true, 0.055f);
-        textAt(g, juce::String(juce::roundToInt(speed * 100.0f)) + "%", { 168, 595, 62, 18 },
-               cream, 11.0f, juce::Justification::centredRight, false, true);
+        g.fillEllipse(139.0f, 500.0f, 5.0f, 5.0f);
+        textAt(g, status, { 149, 493, 55, 19 }, motorColour, 9.5f,
+               juce::Justification::centredLeft, true, true);
+        textAt(g, juce::String(juce::roundToInt(speed * 100.0f)) + "%", { 201, 493, 33, 19 },
+               cream, 10.0f, juce::Justification::centredRight, false, true);
         const auto message = engaged ? (captured > 0.0f ? "LOOP  " + juce::String(captured, 2) + " s"
                                                          : juce::String("CAPTURING"))
                                      : juce::String("LIVE INPUT");
@@ -472,7 +526,8 @@ private:
     {
         reels.advance(processor.tapeSpeed.load(std::memory_order_relaxed));
         repaint(727, 22, 349, 57);
-        repaint(41, 586, 407, 37);
+        repaint(131, 492, 111, 21);
+        repaint(286, 587, 160, 35);
     }
 
     TapeMasterProcessor& processor;
@@ -482,9 +537,13 @@ private:
     TransportKey stop { "Stop", TransportKey::stop, coral };
     TransportKey play { "Play", TransportKey::play, teal };
     TransportKey hold { "Hold", TransportKey::hold, teal };
+    TransportKey sync { "Sync", TransportKey::none, teal };
+    TransportKey feel { "Straight", TransportKey::none, teal };
     std::array<std::unique_ptr<Knob>, tape::parameterCount> knobs;
     std::array<std::unique_ptr<SliderAttachment>, tape::parameterCount> sliderAttachments;
     std::unique_ptr<juce::ParameterAttachment> motorAttachment, loopAttachment;
+    std::unique_ptr<juce::ParameterAttachment> syncAttachment, feelAttachment;
+    int feelIndex = 0;
 };
 
 TapeMasterEditor::TapeMasterEditor(TapeMasterProcessor& owner)
